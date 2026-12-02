@@ -5,3 +5,4 @@ One row per monthly refresh of the art repository ([monthly-refresh.md](monthly-
 | Date | Icon | Days | Commits |
 |---|---|---|---|
 | 2026-11-01 | November | 159 | 1224 |
+| 2026-12-01 | December | 157 | 1253 |
