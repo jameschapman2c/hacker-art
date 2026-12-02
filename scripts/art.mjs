@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { addDays, asciiGraph, loadConfig, planArt, todayIn } from '../lib/art.mjs';
 import { buildHistory, commitsPerDay, compareWithPlan, git } from '../lib/git.mjs';
 import { graphPng, sheetPng } from '../lib/png.mjs';
+import { COUNT_QUERY, repoCount, sleepSync, waitUntilCounted } from '../lib/count.mjs';
 
 const USAGE = `usage: bin/art <command> [options]
 
@@ -28,7 +29,9 @@ options:
   --repo <dir>     checkout to work in (default this one)
   --remote <path>  publish to a local bare repository instead of GitHub (tests)
   --yes            publish for real
-  --push-limit <n> most new commits per push (default 500; GitHub counts only the newest 1000 of a push)`;
+  --push-limit <n> most new commits per push (default 500; GitHub counts only the newest 1000 of a push)
+  --wait <minutes> how long publish waits for GitHub to count each push before it stops with exit 4
+                   (default 15)`;
 
 let repo = resolve(dirname(new URL(import.meta.url).pathname), '..');
 
@@ -48,6 +51,7 @@ function main(argv) {
       remote: { type: 'string' },
       yes: { type: 'boolean', default: false },
       'push-limit': { type: 'string', default: '500' },
+      wait: { type: 'string', default: '15' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -62,6 +66,7 @@ function main(argv) {
   if (values.month && !/^([1-9]|1[0-2])$/.test(values.month)) throw new Error('--month must be 1 to 12');
   if (values.refresh && !/^[1-9]\d*$/.test(values.refresh)) throw new Error('--refresh must be a number of days');
   if (!/^[1-9]\d*$/.test(values['push-limit'])) throw new Error('--push-limit must be a positive integer');
+  if (!/^[1-9]\d*$/.test(values.wait)) throw new Error('--wait must be a positive number of minutes');
   const plan = planArt(config, today, values.month ? { month: Number(values.month) } : {});
   return commands[command]({ config, plan, values, ref });
 }
@@ -124,10 +129,33 @@ function target(config, values) {
     settings: `https://github.com/${config.repo}/settings`,
     exists: () => (remote ? existsSync(remote) : gh(['api', `repos/${config.repo}`, '--silent'], { allowNotFound: true })),
     create: () => (remote ? git(repo, ['init', '-q', '--bare', '-b', 'main', remote]) : gh(['repo', 'create', config.repo, '--public', '--description', DESCRIPTION])),
+    // Art commits counted so far: GitHub's contributions for the repository, or for a local bare
+    // repository, its commits on the art days (counted at once).
+    counted: (plan) => (remote ? localCount(remote, config, plan) : githubCount(config, plan)),
+    settleMs: remote ? 0 : SETTLE_MS,
+    intervalMs: remote ? 0 : POLL_MS,
   };
 }
 
 const DESCRIPTION = 'Contribution graph art from jameschapman2c/hacker-art, recreated every month';
+const SETTLE_MS = 2 * 60 * 1000;
+const POLL_MS = 30 * 1000;
+
+function githubCount(config, plan) {
+  const from = `${plan.days[0].date}T00:00:00Z`;
+  const to = `${plan.today}T23:59:59Z`;
+  const login = config.repo.split('/')[0];
+  const args = ['api', 'graphql', '-f', `query=${COUNT_QUERY}`, '-f', `login=${login}`, '-f', `from=${from}`, '-f', `to=${to}`];
+  const result = spawnSync('gh', args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`GitHub contribution count query failed: ${result.stderr.trim()}`);
+  return repoCount(JSON.parse(result.stdout), config.repo);
+}
+
+function localCount(remote, config, plan) {
+  if (!git(remote, ['for-each-ref', 'refs/heads/main'])) return 0;
+  const counts = commitsPerDay(remote, 'main', config.author.email);
+  return [...counts].filter(([date]) => date >= plan.days[0].date && date <= plan.today).reduce((sum, [, n]) => sum + n, 0);
+}
 
 function gh(args, { allowNotFound = false } = {}) {
   const result = spawnSync('gh', args, { encoding: 'utf8' });
@@ -203,15 +231,34 @@ function publish({ config, plan, values }) {
   const stops = pushStops(chain, current, Number(values['push-limit']));
   const action = `${exists ? '' : 'create it, then '}push ${tip} in ${stops.length} pushes`;
   if (!values.yes) return console.log(`dry run   ${art.name}: would ${action}; rerun with --yes to publish`);
+  // Art commits up to `commit`: its place in the chain, whose first commit (the README) is off the graph.
+  const waitFor = (commit) => {
+    const expected = chain.indexOf(commit);
+    const counted = waitUntilCounted({
+      count: () => art.counted(plan),
+      expected,
+      timeoutMs: Number(values.wait) * 60 * 1000,
+      intervalMs: art.intervalMs,
+      sleep: sleepSync,
+      log: console.log,
+    });
+    console.log(`counted   ${counted} of ${expected} art commits`);
+  };
   if (!exists) {
     art.create();
     console.log(`created   ${art.name}`);
+    // A push seconds after creating the repository lost its last step's count on 2026-12-01.
+    if (art.settleMs) console.log(`settling  ${art.settleMs / 60000} minutes before the first push`);
+    sleepSync(art.settleMs);
+  } else if (current) {
+    waitFor(current);
   }
   // GitHub counts only the newest 1000 commits of a push toward contributions, so the history goes
-  // up in steps.
+  // up in steps, each one once GitHub has counted the one before.
   stops.forEach((stop, i) => {
     git(repo, ['push', '-q', art.url, `${stop}:refs/heads/main`]);
     console.log(`pushed    ${i + 1}/${stops.length} ${stop}`);
+    waitFor(stop);
   });
   console.log(`published ${art.name} at ${tip}`);
 }

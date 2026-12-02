@@ -84,6 +84,10 @@ test('publish creates the art repository and pushes in steps of at most --push-l
   assert.equal(Number(git(remote, ['rev-list', '--count', tip])), plan.total + 1);
   const pushes = (real.output.match(/^pushed/gm) ?? []).length;
   assert.equal(pushes, Math.ceil((plan.total + 1) / 3));
+  const counted = real.output.match(/^counted .*$/gm) ?? [];
+  assert.equal(counted.length, pushes, 'waits for each push to be counted before the next');
+  assert.equal(counted[0], 'counted   2 of 2 art commits');
+  assert.equal(counted.at(-1), `counted   ${plan.total} of ${plan.total} art commits`);
   assert.equal(git(repo, ['status', '--porcelain']), '', 'the project checkout is untouched');
   assert.match(art(repo, ['verify', '--remote', remote]).output, /every day in the graph matches/);
   assert.match(art(repo, ['publish', '--yes', '--remote', remote]).output, /already holds this art \(\w+\); nothing to do/);
@@ -100,6 +104,7 @@ test('an interrupted publish continues where the art repository stopped', () => 
   const result = art(repo, ['publish', '--yes', '--remote', remote, '--push-limit', '3']);
   assert.equal(result.status, 0, result.output);
   assert.doesNotMatch(result.output, /created/);
+  assert.match(result.output, /^counted   4 of 4 art commits\npushed    1\//m, 'checks what is already there is counted before pushing more');
   assert.equal(git(remote, ['rev-parse', 'main']), tip);
   assert.equal((result.output.match(/^pushed/gm) ?? []).length, Math.ceil((chain.length - 5) / 3));
 });

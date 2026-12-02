@@ -46,8 +46,11 @@ bin/art calendar [--out live.png]                                  # the live Gi
 `publish` builds the history, checks every day of the graph against the plan, and creates the art
 repository if it is missing. GitHub counts only the newest 1000 commits of a push toward
 contributions, so it pushes in steps of at most 500 new commits (`--push-limit`), and an
-interrupted publish continues where it stopped. When the repository already holds other art it
-exits 3 with the repository's settings link, and pushes nothing.
+interrupted publish continues where it stopped. After creating the repository it waits 2 minutes,
+and after each push it waits until GitHub counts that push's commits for the repository before it
+pushes the next. If GitHub stays short for `--wait` minutes (default 15), it exits 4 and pushes
+nothing more; running it again later continues from there. When the repository already holds other
+art it exits 3 with the repository's settings link, and pushes nothing.
 
 The art moves left one column a week. The left margin of 5 columns matches a monthly refresh: by
 the next one the text has reached the left edge, and the refresh moves it back.
