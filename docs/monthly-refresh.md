@@ -33,7 +33,9 @@ the current month.
      After his Yes, run the check, tick the step, and continue. After a No, snooze it as
      `core-sdlc` says.
 3. Merge the pull request once local CI passes, return to `main`, and run `bin/art publish --yes`.
-   If it is interrupted, run it again: it continues where it stopped.
+   It waits for GitHub to count each push, so it takes several minutes. If it is interrupted, or
+   exits 4 because GitHub has not counted a push, run it again later: it continues where it
+   stopped. If it still exits 4 after an hour, report the counts it printed to Nico.
 4. Run `bin/art verify`, then wait about 10 minutes with `wake-thread` and run
    `bin/art calendar --out "$SUPERVISOR_MEDIA_DIR/hacker-art-live.png"`. Every planned day should
    show at least its planned commits ("missing 0"). Report with the live picture.

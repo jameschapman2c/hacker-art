@@ -43,4 +43,8 @@ None.
 - GitHub counts only the newest 1000 commits of a push toward contributions (measured on
   2026-10-22: a 1,310-commit push lost its oldest 310). `publish` pushes in steps of at most 500
   new commits; never push art history in one larger push.
+- On 2026-12-01 a publish that created the repository and pushed 500, 500 and 254 commits seconds
+  apart got only its first 1000 counted, never the last 254. `publish` now waits 2 minutes after
+  creating the repository and pushes each step only once GitHub counts the one before (exit 4 if
+  it stays short for `--wait` minutes).
 - `gitfiti` and `README.md` started as empty files from the original art's `init` commit.
